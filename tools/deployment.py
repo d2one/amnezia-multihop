@@ -60,12 +60,16 @@ def preflight(site, folder):
                  "/var/lib/vpn-port-failover" if role == "entry" else
                  "/etc/vpn-admin-tunnel /etc/vpn-port-alert /etc/systemd/system/vpn-exit-admin-tunnel.service")
         cmd = f"""set -eu
-test "$(id -u)" = 0
-test -d /run/systemd/system && test -c /dev/net/tun
-for cmd in docker python3 ip ssh ssh-keygen flock systemctl; do command -v "$cmd" >/dev/null; done
+need() {{ "$@" || {{ echo "Preflight {role}: failed: $*" >&2; exit 1; }}; }}
+need test "$(id -u)" = 0
+[ "$(uname -m)" = x86_64 ] || {{ echo 'The pinned image requires a native x86-64 Linux guest.' >&2; exit 1; }}
+need test -d /run/systemd/system
+need test -c /dev/net/tun
+for cmd in docker python3 ip ss ssh ssh-keygen flock systemctl; do need command -v "$cmd" >/dev/null; done
+need python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'
 test -s /etc/ssh/ssh_host_ed25519_key.pub
 docker info >/dev/null
-ip -o -4 addr show | awk '{{print $4}}' | cut -d/ -f1 | grep -Fxq {ip}
+ip -o -4 addr show | awk '{{print $4}}' | cut -d/ -f1 | grep -Fxq {ip} || {{ echo 'Configured IPv4 is missing on {role}' >&2; exit 1; }}
 root=/opt/amnezia-multihop-v3
 if [ -e "$root" ]; then
     [ "$(cat "$root/.installation" 2>/dev/null)" = {install} ] || {{ echo 'Unmanaged or different VPN installation' >&2; exit 1; }}

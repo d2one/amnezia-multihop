@@ -88,5 +88,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+    except subprocess.CalledProcessError as exc:
+        sys.exit(f"vpnctl: {exc.cmd[0]} завершился с кодом {exc.returncode}")
+    except (OSError, KeyError, TypeError, ValueError) as exc:
         sys.exit(f"vpnctl: {exc}")
