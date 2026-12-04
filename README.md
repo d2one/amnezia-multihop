@@ -55,4 +55,4 @@ Run these commands from the repository root. This example creates a site named `
 
 After `check` succeeds, import each device's profile from `sites/office/private/clients/`. Open `https://1.1.1.1/cdn-cgi/trace` on a connected device and confirm that the `ip=` line shows the exit server's public address. On a router using an IPv4 profile, assign the VPN to the intended devices and configure their IPv6 policy separately. The tunnel between the servers carries IPv4 traffic.
 
-[Operations, Telegram alerts, and migration to another pair of servers (in Russian)](docs/operations.md)
+[Operations, Telegram alerts, and migration to another pair of servers](docs/operations.md)
