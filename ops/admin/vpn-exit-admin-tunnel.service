@@ -1,0 +1,23 @@
+[Unit]
+Description=Reverse SSH administration channel to VPN entry
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/vpn-admin-tunnel/site.env
+ExecStart=/usr/bin/ssh -F /dev/null -NT -i /etc/vpn-admin-tunnel/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=vpn-entry-admin -o UserKnownHostsFile=/etc/vpn-admin-tunnel/known_hosts -o ExitOnForwardFailure=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o LogLevel=ERROR -R 127.0.0.1:22068:127.0.0.1:22 vpn-exit-tunnel@${ENTRY_IP}
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

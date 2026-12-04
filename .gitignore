@@ -1,0 +1,17 @@
+/local/
+/sites/
+/secrets/
+/artifacts/
+/server-snapshots/
+.DS_Store
+__pycache__/
+*.pyc
+.env
+.env.*
+*.conf
+*.key
+*.pem
+*.token
+*.zip
+*.tar
+*.tar.gz

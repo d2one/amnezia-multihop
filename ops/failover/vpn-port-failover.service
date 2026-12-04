@@ -1,0 +1,12 @@
+[Unit]
+Description=Check the interserver AmneziaWG tunnel and switch UDP port on sustained loss
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/vpn-port-failover/entry.py
+TimeoutStartSec=240
+StateDirectory=vpn-port-failover
+StateDirectoryMode=0700
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1

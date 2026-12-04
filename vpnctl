@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Manage independent two-hop VPN installations."""
+import argparse
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tools import deployment, profiles
+
+ROOT = Path(__file__).resolve().parent
+NAME = r"[a-z0-9][a-z0-9_-]{0,62}"
+
+
+def config(path):
+    site = json.loads(path.read_text())
+    if not isinstance(site, dict) or set(site) - {"entry", "exit", "ports", "clients", "egress_ip"}:
+        raise ValueError("Unexpected site configuration")
+    for role in ("entry", "exit"):
+        node = site[role]
+        if set(node) != {"ip", "ssh"} or not re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*", node["ssh"]):
+            raise ValueError("Use an IPv4 address and an OpenSSH host alias for each role")
+        ipaddress.IPv4Address(node["ip"])
+    if site["entry"]["ip"] == site["exit"]["ip"]:
+        raise ValueError("The servers must have different IPv4 addresses")
+    if "egress_ip" in site:
+        ipaddress.IPv4Address(site["egress_ip"])
+    ports = site["ports"]
+    if set(ports) != {"app", "router", "link", "primary", "reserve"} or any(
+            type(p) != int or not 1 <= p <= 65535 for p in ports.values()):
+        raise ValueError("Expected five valid UDP port numbers")
+    if len({ports[k] for k in ("app", "router", "link")}) != 3 or ports["primary"] == ports["reserve"]:
+        raise ValueError("UDP ports collide on a host")
+    groups = site["clients"]
+    if set(groups) != {"app", "router"} or any(not isinstance(v, list) or len(v) > 253 for v in groups.values()):
+        raise ValueError("Use app and router lists, up to 253 profiles each")
+    names = groups["app"] + groups["router"]
+    if not names or not all(isinstance(n, str) and re.fullmatch(NAME, n) for n in names) or len(set(names)) != len(names):
+        raise ValueError("Use distinct lowercase client names")
+    return site
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    for name, help_text in (("init", "create the site settings"), ("plan", "validate and show the site offline"),
+                            ("generate", "generate server keys and client profiles locally"),
+                            ("preflight", "check both machines without installing"), ("deploy", "install both roles"),
+                            ("check", "verify admin access, tunnel, egress and monitoring"),
+                            ("telegram", "pair a private chat and send a delivery test")):
+        p = commands.add_parser(name, help=help_text)
+        p.add_argument("site")
+        if name == "telegram":
+            p.add_argument("code")
+    args = parser.parse_args()
+    if not re.fullmatch(NAME, args.site):
+        raise ValueError("Invalid site name")
+    os.umask(0o077)
+    folder = ROOT / "sites" / args.site
+    path = folder / "site.json"
+    if args.action == "init":
+        folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+        with path.open("xb") as f:
+            f.write((ROOT / "config/site.example.json").read_bytes())
+        print(f"Edit {path}")
+        return
+    site = config(path)
+    if args.action == "plan":
+        print(json.dumps(site, indent=2))
+        return
+    with (folder / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if args.action == "generate":
+            profiles.generate(site, folder)
+            print(f"Profiles ready in {folder / 'private/clients'}")
+        elif args.action in ("preflight", "deploy"):
+            profiles.verify_bundle(site, folder)
+            getattr(deployment, args.action)(site, folder)
+        elif args.action == "check":
+            deployment.check(site)
+        else:
+            deployment.telegram(site, folder, args.code)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+        sys.exit(f"vpnctl: {exc}")

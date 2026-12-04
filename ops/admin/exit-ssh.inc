@@ -1,0 +1,9 @@
+Host vpn-exit-admin
+    HostName 127.0.0.1
+    Port 22068
+    User root
+    IdentityFile /etc/vpn-failover/id_ed25519
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+    HostKeyAlias vpn-exit-peer
+    UserKnownHostsFile /etc/vpn-failover/known_hosts

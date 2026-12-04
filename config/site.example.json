@@ -1,0 +1,6 @@
+{
+  "entry": {"ip": "192.0.2.10", "ssh": "root@192.0.2.10"},
+  "exit": {"ip": "198.51.100.20", "ssh": "root@198.51.100.20"},
+  "ports": {"router": 443, "app": 8443, "link": 1234, "primary": 40125, "reserve": 40126},
+  "clients": {"app": ["phone", "laptop"], "router": ["keenetic"]}
+}
