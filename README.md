@@ -1,19 +1,19 @@
-# Двухсерверный VPN на AmneziaWG
+# Two-hop VPN with AmneziaWG
 
-Устройство подключается к входному серверу. Вход передаёт трафик по отдельному туннелю AmneziaWG 3.1 на выходной сервер, который выполняет NAT и определяет внешний IPv4. Для приложений генерируются профили AWG 3.1, для совместимых роутеров — AWG 2.0. У каждого устройства свой ключ.
+Devices connect to the entry server, which forwards their traffic through a separate AmneziaWG 3.1 tunnel to the exit server. The exit server performs NAT, so websites see its public IPv4 address. Each device gets its own key and profile. Apps use AWG 3.1, and compatible routers use AWG 2.0.
 
-| Путь | Назначение |
+| Path | Purpose |
 |---|---|
-| `vpnctl` | Команды для подготовки, установки и проверки |
-| `config/site.example.json` | Шаблон двух узлов, пяти UDP-портов и списка устройств |
-| `tools/` | Генерация ключей, сборка пакетов и доставка по SSH |
-| `runtime/` | Закреплённый Docker-образ и сетевые правила контейнеров |
-| `ops/admin/` и `ops/failover/` | Обратный SSH, резервный UDP-порт, systemd и Telegram |
-| `sites/<имя>/` | Локальные настройки, сгенерированные ключи и профили конкретной установки |
+| `vpnctl` | Prepare, deploy, and verify a VPN installation |
+| `config/site.example.json` | Site template with both servers, five UDP ports, and the device list |
+| `tools/` | Generate keys, package deployment files, and transfer them over SSH |
+| `runtime/` | Pinned Docker image and container networking rules |
+| `ops/admin/` and `ops/failover/` | Reverse SSH tunnel, UDP port failover, systemd units, and Telegram alerts |
+| `sites/<name>/` | Local settings, generated keys, and device profiles for one installation |
 
-## Подготовка двух серверов
+## Prepare the servers
 
-Подойдут два отдельных Linux-сервера **x86-64** с systemd, OpenSSH и разными статическими IPv4. Инструкции рассчитаны на Debian/Ubuntu. На каждом должен быть Docker Engine, Python 3.9+, `/dev/net/tun` и вход по SSH-ключу с правами root. На чистом Debian установите зависимости на обоих узлах:
+Use two separate **x86-64** Linux servers with systemd, OpenSSH, and distinct static IPv4 addresses. These instructions target Debian and Ubuntu. Each server needs Docker Engine, Python 3.9 or later, a `/dev/net/tun` device, and SSH key access as root. On a fresh Debian installation, run the following commands on both servers.
 
 ```sh
 apt-get update
@@ -23,19 +23,25 @@ modprobe tun
 test -c /dev/net/tun
 ```
 
-У провайдера разрешите на входном сервере клиентские UDP 443 и 8443, а UDP 1234 — от IP выходного сервера. Выходному серверу нужен исходящий UDP к входному с обоих портов 40125 и 40126 и ответный трафик. Docker или внешний NAT может заменить исходящий порт. В этом случае вход должен принимать пакеты от IP выхода на UDP 1234 с преобразованного порта. Для независимого административного канала выход должен иметь доступ к входному по TCP 22. При смене портов в JSON измените также правила провайдера. Сервисный TCP 22068 слушает только loopback входного сервера.
+Configure your provider's firewall for the following traffic. If you change ports in the site JSON, update the corresponding firewall rules.
 
-Оба адреса из полей `ip` должны быть назначены сетевым интерфейсам соответствующих хостов и достижимы друг с друга. По умолчанию ожидаемый внешний IP — адрес выходного сервера. Если провайдер использует отдельный внешний NAT, можно задать верхнеуровневое поле `egress_ip`. Зарезервируйте внутренние сети `10.77.0.0/24`, `10.79.0.0/24`, `10.80.0.0/30` и `172.30.31.0/28` без пересечений с инфраструктурой.
+| Traffic | Default rule |
+|---|---|
+| Devices → entry | Allow inbound UDP on ports 443 and 8443. |
+| Exit → entry VPN tunnel | Allow UDP from the exit server's IP to port 1234 on the entry server, including return traffic. The exit uses source port 40125 or 40126. If Docker or an upstream NAT translates the source port, the rule must also accept the translated port. |
+| Exit → entry administrative tunnel | Allow TCP to port 22 on the entry server. This connection provides administrative access independently of the VPN. Its listener on the entry server binds to `127.0.0.1:22068`. |
 
-На управляющем Mac или Linux нужны Python 3.9+, OpenSSH и OpenSSL с X25519. Убедитесь, что обычный SSH на оба узла работает без пароля и что ключи хостов сверены с данными провайдера. Поле `ssh` принимает адрес вида `root@host` или алиас из `~/.ssh/config`. Через алиас можно задать нестандартный порт, ключ или jump host. Обратный служебный канал использует TCP 22 на обоих узлах.
+Each server's `ip` value must be assigned to one of its network interfaces and be reachable from the other server. By default, the egress check expects the exit server's configured IP. If your provider uses upstream NAT, set the top-level `egress_ip` field to the public address that websites will see. Reserve `10.77.0.0/24`, `10.79.0.0/24`, `10.80.0.0/30`, and `172.30.31.0/28` for the deployment. Check that they do not overlap with your existing networks.
 
-## Первая установка
+On the Mac or Linux machine you deploy from, install Python 3.9 or later, OpenSSH, and OpenSSL with X25519 support. Verify each server's SSH host key against the fingerprint from your provider and confirm you can log in to both servers without a password. The `ssh` field accepts `root@host` or an alias from `~/.ssh/config`. An alias can specify a custom port, identity file, or jump host. The reverse administrative tunnel uses TCP port 22 on both servers.
 
-Пример создаёт площадку `office`. Все команды выполняются в каталоге репозитория.
+## Deploy your first site
+
+Run these commands from the repository root. This example creates a site named `office`.
 
 ```sh
 ./vpnctl init office
-# Отредактируйте sites/office/site.json: оба IP, SSH и имена устройств.
+# Edit sites/office/site.json and set both server IPs, SSH targets, and device names.
 ./vpnctl plan office
 ./vpnctl generate office
 ./vpnctl preflight office
@@ -43,8 +49,10 @@ test -c /dev/net/tun
 ./vpnctl check office
 ```
 
-`init` копирует шаблон с демонстрационными адресами. `plan` и `generate` работают офлайн. Повторный `generate` сохраняет ключи существующей площадки. `preflight` проверяет доступ и системные зависимости без установки. `deploy` собирает образ, запускает контейнеры, настраивает обратный SSH, проверяет выход в интернет и включает таймер. После прерванной установки повторите `deploy` из того же каталога площадки. Установщик сверяет идентификатор установки и сохраняет действующий порт при повторном запуске.
+`init` copies the template with example addresses. Both `plan` and `generate` run offline. Running `generate` again preserves the site's existing keys. Use `preflight` to check SSH access and system dependencies before installation.
 
-После успешной проверки импортируйте индивидуальные файлы из `sites/office/private/clients/`. Для проверки на устройстве откройте `https://1.1.1.1/cdn-cgi/trace`: строка `ip=` должна содержать внешний адрес выходного узла. На роутере с IPv4-профилем назначьте VPN нужным устройствам и отдельно настройте их IPv6-политику. Серверный туннель переносит IPv4.
+`deploy` builds the image, starts the containers, configures reverse SSH, verifies internet access, and enables the failover timer. If deployment is interrupted, rerun `./vpnctl deploy office` with the same site directory. The installer checks the installation ID and preserves the active UDP port.
 
-[Эксплуатация, Telegram и перенос на другую пару серверов](docs/operations.md)
+After `check` succeeds, import each device's profile from `sites/office/private/clients/`. Open `https://1.1.1.1/cdn-cgi/trace` on a connected device and confirm that the `ip=` line shows the exit server's public address. On a router using an IPv4 profile, assign the VPN to the intended devices and configure their IPv6 policy separately. The tunnel between the servers carries IPv4 traffic.
+
+[Operations, Telegram alerts, and migration to another pair of servers (in Russian)](docs/operations.md)
