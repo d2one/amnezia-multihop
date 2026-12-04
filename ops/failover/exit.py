@@ -37,6 +37,10 @@ def main(args):
             subprocess.run(AWG + ["set", "awgexit", "listen-port", args[1]], check=True, timeout=6)
         else:
             config_port("exit", int(args[1]))
+    elif args == ["probe"]:
+        # Initiate authenticated traffic so the entry learns the current NAT mapping.
+        subprocess.run(["docker", "exec", "amnezia-multihop-v3-exit", "ping", "-I", "awgexit",
+                        "-c", "2", "-W", "2", "10.80.0.2"], check=True, timeout=7)
     elif args == ["notify"]:
         chat = int((SECRETS / "chat").read_text())
         result = telegram("sendMessage", {"chat_id": chat, "text": sys.stdin.read(4000)})

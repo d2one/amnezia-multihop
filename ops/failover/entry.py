@@ -61,10 +61,21 @@ def endpoint():
     return rows[0].split()
 
 
+def peer_at_exit():
+    address, separator, port = endpoint()[1].rpartition(":")
+    return address == EXIT_IP and separator == ":" and port.isdigit() and 0 < int(port) <= 65535
+
+
 def apply(port):
     peer, _ = endpoint()
     cmd(EXIT + ["set", str(port)])
     cmd(ENTRY + ["awg", "set", "awglink", "peer", peer, "endpoint", f"{EXIT_IP}:{port}"])
+    # The exit may be behind port-translating SNAT. Its packet refreshes the entry endpoint.
+    # Rollback must also restore settings when the previous route is still unavailable.
+    try:
+        cmd(EXIT + ["probe"])
+    except subprocess.SubprocessError:
+        pass
 
 
 def persist(port):
@@ -72,9 +83,9 @@ def persist(port):
     config_port("entry", port)
 
 
-def validated(port):
+def validated():
     for _ in range(3):
-        if healthy() and healthy("10.77.0.1") and endpoint()[1] == f"{EXIT_IP}:{port}":
+        if healthy() and healthy("10.77.0.1") and peer_at_exit():
             return True
         time.sleep(2)
     return False
@@ -104,13 +115,13 @@ def rollback(state):
 def switch(state, old, target, manual):
     # A recorded transaction always rolls back on the next invocation after an interruption.
     live, stored = map(int, cmd(EXIT + ["status"]).split())
-    if (live, stored) != (old, old) or endpoint()[1] != f"{EXIT_IP}:{old}":
+    if (live, stored) != (old, old) or not peer_at_exit():
         raise RuntimeError("port settings differ between peers")
     state["previous"] = old
     save(state)
     try:
         apply(target)
-        if not validated(target):
+        if not validated():
             raise RuntimeError("candidate failed traffic checks")
         persist(target)
         if cmd(EXIT + ["status"]) != f"{target} {target}" or config_port("entry") != target:

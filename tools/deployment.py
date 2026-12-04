@@ -141,9 +141,13 @@ def check(site, timer=True):
     status = remote(site, "entry", ADMIN + shlex.quote(HELPER + " status"), capture=True).split()
     if len(status) != 2 or status[0] != status[1] or int(status[0]) not in (site["ports"]["primary"], site["ports"]["reserve"]):
         raise ValueError("Exit port does not match persisted configuration")
+    peer = remote(site, "entry", "docker exec amnezia-multihop-v3-entry awg show awglink endpoints | cut -f2", capture=True)
+    addr, _, wire_port = peer.rpartition(":")
+    if addr != ip or not wire_port.isdigit() or not 1 <= int(wire_port) <= 65535:
+        raise ValueError("Unexpected interserver peer endpoint")
+    print(f"Exit UDP {status[0]}, observed endpoint {peer}", flush=True)
     link = f"""set -eu
 c=amnezia-multihop-v3-entry
-docker exec "$c" awg show awglink endpoints | cut -f2 | grep -Fx '{ip}:{status[0]}'
 docker exec "$c" ping -c 3 -W 3 10.80.0.1
 for source in 10.77.0.1 10.79.0.1; do
     docker exec "$c" curl -4 --noproxy '*' --interface "$source" --max-time 12 -fsS https://1.1.1.1/cdn-cgi/trace | grep -Fx 'ip={site.get("egress_ip", ip)}'
